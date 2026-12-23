@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>ClearCycle — Local Fertility Tracker</title>
+  <style>
+    :root {
+      --bg: #f4f5f7;
+      --surface: #ffffff;
+      --surface-alt: #eef0f4;
+      --text: #1c1e21;
+      --muted: #65676b;
+      --border: #d8dce3;
+      --fertile-bg: rgba(245, 158, 11, 0.22);
+      --fertile-border: #d97706;
+      --menses-bg: #fee2e2;
+      --menses-text: #991b1b;
+      /* Custom L / H / P palette from reference */
+      --low-bg: #d39ed0;
+      --low-text: #231a2c;
+      --high-bg: #8a75c4;
+      --high-text: #1e182b;
+      --peak-bg: #4b248e;
+      --peak-text: #ffffff;
+      --accent: #4b248e;
+    }
+
+    [data-theme="dark"] {
+      --bg: #0f1115;
+      --surface: #181b22;
+      --surface-alt: #222630;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --border: #2e3440;
+      --fertile-bg: rgba(245, 158, 11, 0.2);
+      --fertile-border: #f59e0b;
+      --menses-bg: #4c1d24;
+      --menses-text: #fecaca;
+      --accent: #8a75c4;
+    }
+
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      padding: 16px;
+      display: flex;
+      justify-content: center;
+    }
+
+    .app {
+      width: 100%;
+      max-width: 960px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      background: var(--surface);
+      padding: 12px 16px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+    }
+
+    header h1 { margin: 0; font-size: 1.2rem; letter-spacing: -0.02em; }
+    .subtitle { font-size: 0.78rem; color: var(--muted); }
+
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; }
+    button, select {
+      background: var(--surface-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 7px 12px;
+      border-radius: 9px;
+      font-size: 0.85rem;
+      cursor: pointer;
+    }
+    button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 10px;
+    }
+    .stat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 14px;
+    }
+    .stat-label { font-size: 0.72rem; text-transform: uppercase; color: var(--muted); letter-spacing: 0.04em; }
+    .stat-value { font-size: 1.15rem; font-weight: 700; margin-top: 2px; }
+
+    .chart-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px;
+    }
+
+    .chart-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .scroll-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; }
+    table { border-collapse: collapse; width: max-content; min-width: 100%; }
+    th, td {
+      border: 1px solid var(--border);
+      text-align: center;
+      min-width: 40px;
+      height: 36px;
+      font-size: 0.8rem;
+      padding: 2px;
+    }
+
+    th.sticky, td.sticky {
+      position: sticky;
+      left: 0;
+      z-index: 2;
+      background: var(--surface);
+      text-align: left;
+      padding: 0 10px;
+      min-width: 118px;
+      font-weight: 600;
+    }
+
+    td.clickable { cursor: pointer; }
+    td.clickable:hover { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+    .fertile-cell { background: var(--fertile-bg); border-bottom: 2px solid var(--fertile-border); }
+    .cell-L { background: var(--low-bg) !important; color: var(--low-text) !important; font-weight: 700; }
+    .cell-H { background: var(--high-bg) !important; color: var(--high-text) !important; font-weight: 700; }
+    .cell-P { background: var(--peak-bg) !important; color: var(--peak-text) !important; font-weight: 700; }
+    .cell-menses { background: var(--menses-bg) !important; color: var(--menses-text) !important; font-weight: 700; }
+    .peak-badge { display: flex; flex-direction: column; align-items: center; line-height: 1.05; font-size: 0.72rem; }
+    .smiley { font-size: 0.78rem; }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 10px;
+      font-size: 0.78rem;
+      color: var(--muted);
+      align-items: center;
+    }
+    .swatch {
+      display: inline-block;
+      width: 14px;
+      height: 14px;
+      border-radius: 4px;
+      vertical-align: middle;
+      margin-right: 4px;
+      border: 1px solid rgba(0,0,0,0.15);
+    }
+
+    dialog {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+      width: 92%;
+      max-width: 360px;
+    }
+    dialog::backdrop { background: rgba(0,0,0,0.5); }
+    .field { margin-bottom: 12px; }
+    .field label { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 4px; }
+    .seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+    .seg button.active { outline: 2px solid var(--accent); font-weight: 700; }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div>
+        <h1>ClearCycle</h1>
+        <div class="subtitle">100% local on-device storage · No cloud sync</div>
+      </div>
+      <div class="controls">
+        <button id="exportBtn">Export CSV</button>
+        <button id="importBtn">Import CSV</button>
+        <input id="fileInput" type="file" accept=".csv" hidden />
+        <button id="themeBtn">Dark Mode</button>
+      </div>
+    </header>
+
+    <div class="stats">
+      <div class="stat-card">
+        <div class="stat-label">Shortest (Last 12)</div>
+        <div class="stat-value" id="statShortest">—</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Longest (Last 12)</div>
+        <div class="stat-value" id="statLongest">—</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Earliest Peak (Last 6)</div>
+        <div class="stat-value" id="statEarliestPeak">—</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Fertile Start Rule</div>
+        <div class="stat-value" id="statRule">Day 6</div>
+      </div>
+    </div>
+
+    <div class="chart-card">
+      <div class="chart-header">
+        <div class="controls">
+          <select id="cycleSelect"></select>
+          <select id="intentionSelect">
+            <option value="Avoid">Intention: Avoid</option>
+            <option value="Achieve">Intention: Achieve</option>
+          </select>
+          <button id="newCycleBtn" class="primary">+ New Cycle</button>
+        </div>
+        <div class="subtitle" id="guidanceText"></div>
+      </div>
+
+      <div class="scroll-wrap">
+        <table id="chartTable"></table>
+      </div>
+
+      <div class="legend">
+        <span><span class="swatch" style="background: var(--low-bg)"></span>Low (L)</span>
+        <span><span class="swatch" style="background: var(--high-bg)"></span>High (H)</span>
+        <span><span class="swatch" style="background: var(--peak-bg)"></span>Peak (P ☺)</span>
+        <span><span class="swatch" style="background: var(--menses-bg)"></span>Menses (1–3)</span>
+        <span><span class="swatch" style="background: var(--fertile-bg); border-color: var(--fertile-border)"></span>Fertile Window</span>
+      </div>
+    </div>
+  </div>
+
+  <dialog id="dayModal">
+    <form method="dialog">
+      <h3 id="modalTitle" style="margin:0 0 12px 0;">Day 1</h3>
+
+      <div class="field">
+        <label>Monitor Reading</label>
+        <div class="seg" id="monitorSeg">
+          <button type="button" data-val="">None</button>
+          <button type="button" data-val="L" class="cell-L">L</button>
+          <button type="button" data-val="H" class="cell-H">H</button>
+          <button type="button" data-val="P" class="cell-P">P ☺</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>Menses / Mucus (mutually exclusive)</label>
+        <div class="seg" style="grid-template-columns: repeat(4, 1fr); margin-bottom: 6px;" id="mensesSeg">
+          <button type="button" data-menses="0">No Flow</button>
+          <button type="button" data-menses="1" class="cell-menses">1</button>
+          <button type="button" data-menses="2" class="cell-menses">2</button>
+          <button type="button" data-menses="3" class="cell-menses">3</button>
+        </div>
+        <div class="seg" id="mucusSeg">
+          <button type="button" data-mucus="">No Mucus</button>
+          <button type="button" data-mucus="L" class="cell-L">L</button>
+          <button type="button" data-mucus="H" class="cell-H">H</button>
+          <button type="button" data-mucus="P" class="cell-P">P ☺</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>
+          <input type="checkbox" id="intercourseChk" /> Intercourse (I)
+        </label>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" id="cancelModalBtn">Cancel</button>
+        <button type="button" id="saveModalBtn" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script>
+    const STORAGE_KEY = "clearcycle_local_v2";
+    const THEME_KEY = "clearcycle_theme";
+
+    const makeDefaultDays = (startDateStr, preset = {}) => {
+      const start = new Date(startDateStr + "T00:00:00");
+      return Array.from({ length: 40 }, (_, i) => {
+        const d = i + 1;
+        const dt = new Date(start);
+        dt.setDate(start.getDate() + i);
+        return {
+          dayNumber: d,
+          date: dt.toISOString().slice(0, 10),
+          menses: preset[d]?.menses ?? 0,
+          monitor: preset[d]?.monitor ?? "",
+          mucus: preset[d]?.mucus ?? "",
+          intercourse: preset[d]?.intercourse ?? false
+        };
+      });
+    };
+
+    const seedData = () => ([
+      {
+        cycleNumber: 1,
+        startDate: "2026-11-01",
+        intention: "Avoid",
+        days: makeDefaultDays("2026-11-01", {
+          1: { menses: 3, monitor: "L" },
+          2: { menses: 2, monitor: "L" },
+          3: { menses: 2, monitor: "L" },
+          4: { menses: 1, monitor: "L" },
+          5: { monitor: "L", mucus: "L", intercourse: true },
+          11: { monitor: "H", mucus: "H" },
+          12: { monitor: "H", mucus: "H" },
+          13: { monitor: "P", mucus: "P" },
+          14: { monitor: "P", mucus: "P" },
+          18: { monitor: "L", mucus: "L", intercourse: true }
+        })
+      },
+      {
+        cycleNumber: 2,
+        startDate: "2026-12-01",
+        intention: "Avoid",
+        days: makeDefaultDays("2026-12-01", {
+          1: { menses: 3, monitor: "L" },
+          2: { menses: 2, monitor: "L" },
+          3: { menses: 1, monitor: "L" },
+          4: { monitor: "L", mucus: "L", intercourse: true },
+          10: { monitor: "H", mucus: "H" },
+          11: { monitor: "H", mucus: "H" },
+          12: { monitor: "P", mucus: "P" },
+          13: { monitor: "P", mucus: "H" }
+        })
+      }
+    ]);
+
+    let cycles = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null") || seedData();
+    let activeCycleIdx = cycles.length - 1;
+    let editDayIdx = 0;
+    let draft = { monitor: "", menses: 0, mucus: "", intercourse: false };
+
+    const save = () => localStorage.setItem(STORAGE_KEY, JSON.stringify(cycles));
+
+    const getEarliestPeak = (cycle) => {
+      const peaks = cycle.days.filter(d => d.monitor === "P" || d.mucus === "P").map(d => d.dayNumber);
+      return peaks.length ? Math.min(...peaks) : null;
+    };
+
+    const getLastPeak = (cycle) => {
+      const peaks = cycle.days.filter(d => d.monitor === "P" || d.mucus === "P").map(d => d.dayNumber);
+      return peaks.length ? Math.max(...peaks) : null;
+    };
+
+    const getFertileStart = (idx) => {
+      const prev = cycles.slice(0, idx);
+      if (prev.length < 6) return 6;
+      const last6 = prev.slice(-6).map(getEarliestPeak).filter(Boolean);
+      return last6.length ? Math.max(1, Math.min(...last6) - 6) : 6;
+    };
+
+    const isFertile = (dayNum, idx) => {
+      const start = getFertileStart(idx);
+      if (dayNum < start) return false;
+      const lastPeak = getLastPeak(cycles[idx]);
+      return lastPeak === null ? true : dayNum <= lastPeak + 3;
+    };
+
+    const renderLevel = (val) => {
+      if (val === "P") return `<div class="peak-badge"><span class="smiley">☺</span><span>P</span></div>`;
+      return val || "";
+    };
+
+    const render = () => {
+      const c = cycles[activeCycleIdx];
+
+      // Cycle selector
+      const sel = document.getElementById("cycleSelect");
+      sel.innerHTML = cycles.map((cy, i) => `<option value="${i}" ${i === activeCycleIdx ? "selected" : ""}>Cycle ${cy.cycleNumber} (${cy.startDate})</option>`).join("");
+      document.getElementById("intentionSelect").value = c.intention;
+
+      // Stats
+      const lengths = cycles.slice(-12).map(cy => {
+        const lastEntry = [...cy.days].reverse().find(d => d.menses || d.monitor || d.mucus || d.intercourse);
+        return lastEntry ? lastEntry.dayNumber : 0;
+      }).filter(Boolean);
+      document.getElementById("statShortest").textContent = lengths.length ? `${Math.min(...lengths)} d` : "—";
+      document.getElementById("statLongest").textContent = lengths.length ? `${Math.max(...lengths)} d` : "—";
+
+      const prevPeaks = cycles.slice(-6).map(getEarliestPeak).filter(Boolean);
+      document.getElementById("statEarliestPeak").textContent = prevPeaks.length ? `Day ${Math.min(...prevPeaks)}` : "—";
+      document.getElementById("statRule").textContent = `Day ${getFertileStart(activeCycleIdx)}`;
+      document.getElementById("guidanceText").textContent =
+        c.intention === "Avoid"
+          ? "Avoid: Pre-Peak intercourse end of day only. Fertile ends Peak + 3 full days."
+          : "Achieve: Focus intercourse on High (H) and Peak (P) days.";
+
+      // Table
+      const tbl = document.getElementById("chartTable");
+      let html = `<thead><tr><th class="sticky">Cycle Day</th>`;
+      c.days.forEach(d => {
+        html += `<th class="${isFertile(d.dayNumber, activeCycleIdx) ? "fertile-cell" : ""}">${d.dayNumber}</th>`;
+      });
+      html += `</tr></thead><tbody>`;
+
+      // Date row
+      html += `<tr><td class="sticky">Date</td>`;
+      c.days.forEach(d => {
+        const parts = d.date.split("-");
+        html += `<td>${parts[1]}/${parts[2]}</td>`;
+      });
+      html += `</tr>`;
+
+      // Monitor row
+      html += `<tr><td class="sticky">Monitor</td>`;
+      c.days.forEach((d, idx) => {
+        const cls = d.monitor ? `cell-${d.monitor}` : "";
+        html += `<td class="clickable ${cls}" onclick="openDay(${idx})">${renderLevel(d.monitor)}</td>`;
+      });
+      html += `</tr>`;
+
+      // Combined Menses / Mucus row
+      html += `<tr><td class="sticky">Menses / Mucus</td>`;
+      c.days.forEach((d, idx) => {
+        if (d.menses > 0) {
+          html += `<td class="clickable cell-menses" onclick="openDay(${idx})">${d.menses}</td>`;
+        } else {
+          const cls = d.mucus ? `cell-${d.mucus}` : "";
+          html += `<td class="clickable ${cls}" onclick="openDay(${idx})">${renderLevel(d.mucus)}</td>`;
+        }
+      });
+      html += `</tr>`;
+
+      // Intercourse row
+      html += `<tr><td class="sticky">Intercourse</td>`;
+      c.days.forEach((d, idx) => {
+        html += `<td class="clickable" onclick="openDay(${idx})">${d.intercourse ? "I" : ""}</td>`;
+      });
+      html += `</tr></tbody>`;
+
+      tbl.innerHTML = html;
+    };
+
+    const syncModalUI = () => {
+      document.querySelectorAll("#monitorSeg button").forEach(b => b.classList.toggle("active", b.dataset.val === draft.monitor));
+      document.querySelectorAll("#mensesSeg button").forEach(b => b.classList.toggle("active", Number(b.dataset.menses) === draft.menses));
+      document.querySelectorAll("#mucusSeg button").forEach(b => b.classList.toggle("active", b.dataset.mucus === draft.mucus));
+      document.getElementById("intercourseChk").checked = draft.intercourse;
+    };
+
+    window.openDay = (idx) => {
+      editDayIdx = idx;
+      const d = cycles[activeCycleIdx].days[idx];
+      draft = { monitor: d.monitor, menses: d.menses, mucus: d.mucus, intercourse: d.intercourse };
+      document.getElementById("modalTitle").textContent = `Day ${d.dayNumber} — ${d.date}`;
+      syncModalUI();
+      document.getElementById("dayModal").showModal();
+    };
+
+    document.querySelectorAll("#monitorSeg button").forEach(b => b.onclick = () => { draft.monitor = b.dataset.val; syncModalUI(); });
+    document.querySelectorAll("#mensesSeg button").forEach(b => b.onclick = () => {
+      draft.menses = Number(b.dataset.menses);
+      if (draft.menses > 0) draft.mucus = "";
+      syncModalUI();
+    });
+    document.querySelectorAll("#mucusSeg button").forEach(b => b.onclick = () => {
+      draft.mucus = b.dataset.mucus;
+      if (draft.mucus) draft.menses = 0;
+      syncModalUI();
+    });
+
+    document.getElementById("cancelModalBtn").onclick = () => document.getElementById("dayModal").close();
+    document.getElementById("saveModalBtn").onclick = () => {
+      const d = cycles[activeCycleIdx].days[editDayIdx];
+      d.monitor = draft.monitor;
+      d.menses = draft.menses;
+      d.mucus = draft.mucus;
+      d.intercourse = document.getElementById("intercourseChk").checked;
+      save();
+      render();
+      document.getElementById("dayModal").close();
+    };
+
+    document.getElementById("cycleSelect").onchange = (e) => { activeCycleIdx = Number(e.target.value); render(); };
+    document.getElementById("intentionSelect").onchange = (e) => { cycles[activeCycleIdx].intention = e.target.value; save(); render(); };
+    document.getElementById("newCycleBtn").onclick = () => {
+      const nextNum = cycles.length + 1;
+      const today = new Date().toISOString().slice(0, 10);
+      cycles.push({ cycleNumber: nextNum, startDate: today, intention: "Avoid", days: makeDefaultDays(today) });
+      activeCycleIdx = cycles.length - 1;
+      save();
+      render();
+    };
+
+    // Theme
+    const applyTheme = (t) => {
+      document.documentElement.setAttribute("data-theme", t);
+      document.getElementById("themeBtn").textContent = t === "dark" ? "Light Mode" : "Dark Mode";
+      localStorage.setItem(THEME_KEY, t);
+    };
+    applyTheme(localStorage.getItem(THEME_KEY) || "light");
+    document.getElementById("themeBtn").onclick = () => {
+      const cur = document.documentElement.getAttribute("data-theme");
+      applyTheme(cur === "dark" ? "light" : "dark");
+    };
+
+    // CSV Export
+    document.getElementById("exportBtn").onclick = () => {
+      const rows = ["cycle_number,cycle_start_date,intention,day_number,date,menses,monitor,mucus,intercourse"];
+      cycles.forEach(c => {
+        c.days.forEach(d => {
+          rows.push([c.cycleNumber, c.startDate, c.intention, d.dayNumber, d.date, d.menses, d.monitor, d.mucus, d.intercourse].join(","));
+        });
+      });
+      const blob = new Blob([rows.join("\n")], { type: "text/csv" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "clearcycle_backup.csv";
+      a.click();
+    };
+
+    // CSV Import
+    document.getElementById("importBtn").onclick = () => document.getElementById("fileInput").click();
+    document.getElementById("fileInput").onchange = (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const lines = reader.result.trim().split(/\r?\n/).slice(1);
+        const map = {};
+        lines.forEach(line => {
+          const [cn, sd, intent, dn, dt, menses, monitor, mucus, ic] = line.split(",");
+          if (!cn) return;
+          if (!map[cn]) map[cn] = { cycleNumber: Number(cn), startDate: sd, intention: intent || "Avoid", days: makeDefaultDays(sd) };
+          const day = map[cn].days[Number(dn) - 1];
+          if (day) {
+            day.date = dt;
+            day.menses = Number(menses) || 0;
+            day.monitor = monitor || "";
+            day.mucus = day.menses > 0 ? "" : (mucus || "");
+            day.intercourse = ic === "true";
+          }
+        });
+        const imported = Object.values(map).sort((a, b) => a.cycleNumber - b.cycleNumber);
+        if (imported.length) {
+          cycles = imported;
+          activeCycleIdx = cycles.length - 1;
+          save();
+          render();
+          alert(`Imported ${imported.length} cycle(s) locally.`);
+        }
+      };
+      reader.readAsText(file);
+    };
+
+    render();
+  </script>
+</body>
+</html>
